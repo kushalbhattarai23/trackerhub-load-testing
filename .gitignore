@@ -1,0 +1,7 @@
+# Test accounts and raw run logs stay on your machine (they hold account emails and the shared test password).
+jmeter/users.csv
+jmeter/data.csv
+*.jtl
+**/report/
+**/html-report/
+jmeter.log
