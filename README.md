@@ -13,13 +13,17 @@ finance, movies and TV tracking). The goal: find out what happens when many peop
 | Flows that got past login | 10 (100%) | 425 (62%) | 191 (38%) |
 | Sign-up/login calls refused with HTTP 429 | 0% | 34% | 53% |
 
-- **Sign-up and login were the bottleneck.** Across all runs, 840 of 1,994 sign-up/login calls (42%) were refused
-  with `429 Too Many Requests`. As the load went up, fewer users made it into the app.
-- **Once a user was logged in, the app held up.** Every logged-in user's wallet and finance transaction was created
-  (626 of 626), and the movie and TV steps returned no server errors. There were **no 5xx responses in the whole run**.
-- **Access control worked.** All 2,845 requests sent without a valid login were refused with `401`. None got through.
-- **Part of the failure was my own test.** After a failed login the script kept going, so it sent thousands of
-  doomed requests. It also recorded status codes only, so this run says nothing about response times.
+- **Sign-up and login hit Supabase's rate limit. That was a mistake in my test, not a weakness in TrackerHub.**
+  840 of 1,994 sign-up/login calls (42%) were refused with `429 Too Many Requests`. Supabase limits sign-ups and
+  sign-ins per IP address (by default 30 sign-ups and 150 token requests per 5 minutes), and all my virtual users
+  came from one computer, so they shared one address. At the peak the test sent 247 sign-ups and 300 logins in
+  5 minutes. So the test measured that limit, and fewer users reached the app as the load rose.
+- **For the users who did get in, the app held up.** Every logged-in user's wallet and finance transaction was
+  created (626 of 626), and there were **no 5xx responses in the whole run**. Because the limit let so few users
+  through, the data side saw less load than the plan intended, so this is a weaker result than it sounds.
+- **Access control worked.** All 2,845 requests sent without a valid login were refused with `401`.
+- **My test had other flaws** (see "Known gaps"): no stop on failure, no response times, shared accounts, and one
+  show tracked by everyone.
 
 ## What is in this repo
 
@@ -60,11 +64,20 @@ mark it watched, add it to the watchlist, start tracking a TV show, then mark an
   so they measure the limit as much as your app. Check the project's Auth rate-limit settings first.
 - Keep `users.csv`, `data.csv` and the anon key out of git. The `.gitignore` already covers the two files.
 
-## Known gaps (and what I would add next)
+## Known gaps (and what I would change next time)
 
+- **One IP address for all users.** This caused the 429s. Next: run a separate test project with the Auth rate
+  limits raised, or spread the load over several machines, or log in once and reuse the access tokens so the load
+  goes to the data endpoints and not to sign-in.
+- **Account creation inside the load.** Sign-up is the most limited endpoint and real users do not create hundreds of
+  accounts in minutes. Next: create the accounts once, before the test.
 - **Response times** (average, 95th percentile) and throughput were not recorded. Next: save a JMeter results file
   (`-l results.jtl`) and an HTML report on every run.
-- **No pass/fail checks** (assertions) in the plans. Next: assert on the status code and on the access token.
-- **No stop-on-failure.** Next: skip the data steps when login fails, so the results are not padded with `401`s.
+- **No pass/fail checks** (assertions) in the plans, and **no stop-on-failure**, so a failed login was followed by
+  data requests that could only return `401`.
+- **Accounts were shared.** The baseline run used one account for 10 flows, and the long run reused about 300 accounts
+  for 685 flows (up to 7 flows per account).
+- **Everyone tracked the same TV show**, which produced the 404 `409 Conflict` responses. That is test data, not a
+  finding.
 - **Stages 8 and 9 (750 and 1,000 users) were never run**; the largest run in the log is the 500-user stage.
 - **No server-side numbers** (database load, Supabase dashboard). Next: capture them alongside each run.

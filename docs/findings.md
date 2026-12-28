@@ -42,32 +42,43 @@ them on sign-up or login.
 3. **Duplicates were rejected cleanly.** Tracking the same show twice returned `409 Conflict` (404 times), which
    is the right answer, not an error or a duplicate row.
 
-## Issues found
+## The main lesson: my test hit Supabase's rate limit
 
-| # | Issue | Evidence | Why it matters | Suggested fix |
-|---|---|---|---|---|
-| 1 | **Sign-up and login get throttled as load rises** | 42% of 1,994 sign-up/login calls refused with `429`; 34% at about 300 accounts, 53% at 500 users | A burst of new users (a launch, a link going viral) would see many sign-ups fail, and the app would look broken. | Check the project's Auth rate limits. Retry with a short, growing delay. Tell the user "too many people right now, try again in a minute". |
-| 2 | **A throttled sign-up leads to a confusing login error** | 477 logins answered `400`; most likely accounts that did not exist because their sign-up had been refused | The user sees "invalid credentials" when the real cause is "we were busy". | Show a specific message for `429`, and do not send a login for an account whose sign-up failed. |
-| 3 | **A duplicate movie leads to errors in the next steps** | 4 flows got `409` on add-movie, then `400` on mark-watched and on watchlist | Small (4 of 626), but the chain of failures could surprise a user. | Make add-movie idempotent, or return the existing movie. |
+**The 429s were Supabase's per-IP Auth rate limit, and the cause was my test setup, not TrackerHub.**
 
-I did not open the Supabase dashboard during these runs, so the cause of issue 1 is an interpretation: `429` on the
-authentication endpoints is what a rate limit looks like, and it only appears on those endpoints.
+- Supabase limits sign-ups and sign-ins per IP address. The defaults are 30 requests per 5 minutes for sign-up and
+  150 per 5 minutes for the token (login) endpoint
+  ([Supabase docs](https://supabase.com/docs/guides/auth/rate-limits)). The limits can be changed per project.
+- All virtual users ran on one computer, so they shared a single IP address.
+- At the busiest point the log shows **247 sign-ups and 300 logins within 5 minutes**, about eight times and twice
+  those defaults. Sign-up had the most 429s (527 of 800, 66%) and login fewer (313 of 1,194, 26%), which fits.
 
-## Problems in my own test
+What this means for the results:
 
-- **No stop on failure.** After a failed login, the plan still fired the five data steps. That inflated the
-  `401` count to 2,845 and made the failure rate look more dramatic than the user experience is.
-- **No pass/fail checks (assertions).** Failures were only visible by reading the status codes afterwards.
-- **No response times.** `data.csv` holds status codes, not durations. So **this test cannot say how fast the app
-  was**, only which requests were accepted or refused. I do not claim any latency or throughput figure.
-- **Largest run: 500 users.** Stages 8 and 9 (750 and 1,000 users) were never run.
-- **One shared password** for all test accounts, and a single run per stage, so the numbers are indicative, not
-  statistical.
+- The test was measuring the Auth limit, not how TrackerHub copes. At 500 users only 38% of flows got past login.
+- The data side received less load than the plan intended, so "no 5xx and 626 of 626 wallets created" is a weaker
+  result than it looks. It holds for the load that got through, not for 500 simultaneous users.
+- I have **no evidence of a weakness in TrackerHub itself**. The only thing I saw about the app is how it behaved for
+  users who were let in.
+
+## Other mistakes in my test
+
+| # | Mistake | Effect | Next time |
+|---|---|---|---|
+| 1 | One IP address for all users | The per-IP limit hid the real load (above) | Test project with raised limits, or several machines, or log in once and reuse tokens |
+| 2 | Sign-up inside the load | Sign-up is the most limited endpoint, and real users do not create hundreds of accounts in minutes | Create the accounts once, before the test |
+| 3 | No stop on failure | After a failed login the five data steps still ran, giving 2,845 pointless `401`s | Skip a user's remaining steps when login fails |
+| 4 | No pass/fail checks | Failures were only visible by reading status codes afterwards | Assert on the status code and the access token |
+| 5 | No response times recorded | **The test cannot say how fast the app was.** I do not claim any latency or throughput | Save a results file and the HTML report every run |
+| 6 | Shared accounts | The baseline used one account for 10 flows; the long run reused about 300 accounts for 685 flows (up to 7 each) | One account per virtual user |
+| 7 | Everyone tracked the same TV show | 404 `409 Conflict` responses, which are test data, not a finding | Give each user different data |
+| 8 | Test accounts left in the database | 800 sign-ups were attempted against the real project | Use a test project, and delete the `jmeter_test_` accounts afterwards |
+| 9 | Single run per stage, largest run 500 users | The numbers are indicative, not statistical; stages 8 and 9 never ran | Repeat each stage and keep the raw results |
 
 ## What I would do next
 
-1. Add response-time and throughput recording (`-l results.jtl`, JMeter's HTML report) to every run.
-2. Add assertions and stop a user's flow as soon as login fails.
-3. Re-run the 300- and 500-user stages after the Auth rate limits are reviewed, to see how far the success rate moves.
+1. Run on a separate Supabase project (or raise its Auth rate limits), so the test reaches the data side.
+2. Create the accounts once, then load only the data endpoints with reused access tokens.
+3. Add response-time and throughput recording (`-l results.jtl`, JMeter's HTML report), plus assertions and stop-on-failure.
 4. Capture Supabase's own dashboard numbers (database load, auth requests) during each run.
-5. Run against a separate test project, and clean up the generated accounts and rows after each run.
+5. Re-run the 300- and 500-user stages and compare.
