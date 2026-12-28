@@ -29,7 +29,7 @@ If a lot of people sign up and use TrackerHub at the same time, where does it st
 | Sign-up/login calls | 19 | 1,110 | 865 |
 | Refused with `429` | 0 (0%) | 379 (34%) | 461 (53%) |
 
-Across the three runs: **9,847 logged requests**, **no server errors (5xx)**, and 840 `429` responses, every one of
+Across the three runs: **9,847 logged steps** (every sign-up, login and data-changing request; read-only lookups are not logged), **no server errors (5xx)**, and 840 `429` responses, every one of
 them on sign-up or login.
 
 ## What went well

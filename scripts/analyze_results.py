@@ -50,7 +50,7 @@ def main():
     rows = load(a.csv_file)
     out = []
     p = out.append
-    p(f"# Results summary\n\n{len(rows)} logged requests, {rows[0]['timestamp']} to {rows[-1]['timestamp']}.\n")
+    p(f"# Results summary\n\n{len(rows)} logged steps, {rows[0]['timestamp']} to {rows[-1]['timestamp']}.\n")
 
     p("## Runs\n")
     p("| Run | Start | Length | User flows started | Flows that got past login | Sign-up/login calls | Refused with 429 | Distinct accounts |")
